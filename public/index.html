@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080a10">
+  <meta name="description" content="A quiet place for conversations that don't stay.">
+  <title>EncryptChat — Leave no trace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="EncryptChat home">
+        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <span>encrypt<span class="brand-soft">chat</span></span>
+      </a>
+      <div class="identity"><span class="identity-dot"></span><span id="identityName">Guest-0000</span><span class="identity-label">TEMP ID</span></div>
+    </header>
+
+    <main>
+      <section id="homeView" class="home-view">
+        <div class="hero-kicker"><span class="pulse"></span> NO ACCOUNTS. NO HISTORY. JUST HERE.</div>
+        <h1>Some things<br>are better <em>unkept.</em></h1>
+        <p class="hero-copy">A temporary room for conversations that disappear. No profile to build. No history to revisit.</p>
+
+        <div class="action-grid">
+          <button id="createBtn" class="action-card primary-card">
+            <span class="action-icon">＋</span>
+            <span class="action-title">Create a room</span>
+            <span class="action-description">Start a private space and invite others.</span>
+            <span class="action-arrow">↗</span>
+          </button>
+          <div class="action-card join-card">
+            <span class="action-icon join-icon">⌁</span>
+            <label class="action-title" for="inviteInput">Join a room</label>
+            <span class="action-description">Paste an invitation link or enter a room code.</span>
+            <div class="join-controls">
+              <input id="inviteInput" type="text" placeholder="Room code or invite link" autocomplete="off" maxlength="300">
+              <button id="joinBtn" class="join-submit" aria-label="Join room">→</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="privacy-line">
+          <span>◈</span> Messages are encrypted in your browser before they're sent.
+        </div>
+      </section>
+
+      <section id="roomView" class="room-view hidden">
+        <div class="room-heading">
+          <div>
+            <div class="room-kicker"><span class="pulse"></span> TEMPORARY SPACE</div>
+            <h2 id="roomTitle">Room <span id="roomCode">--------</span></h2>
+          </div>
+          <div class="room-actions">
+            <button id="copyInviteBtn" class="subtle-button">Copy invite ↗</button>
+            <button id="leaveBtn" class="subtle-button">Leave</button>
+          </div>
+        </div>
+
+        <div class="chat-panel">
+          <div class="chat-status">
+            <div class="live-state"><span class="live-dot"></span><span id="connectionText">Connecting</span></div>
+            <div class="participant-count"><span id="participantCount">1</span> present</div>
+          </div>
+          <div id="messages" class="messages" aria-live="polite">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-orbit"><span></span><i></i></div>
+              <strong>The room is quiet.</strong>
+              <p>Send the invite to someone. Messages only appear for people connected now.</p>
+            </div>
+          </div>
+          <div id="typingLine" class="typing-line"></div>
+          <form id="messageForm" class="composer">
+            <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write something temporary…" aria-label="Message"></textarea>
+            <button class="send-button" type="submit" aria-label="Send message">↑</button>
+          </form>
+          <div class="composer-foot"><span>ENTER TO SEND · SHIFT + ENTER FOR NEW LINE</span><span>END-TO-END ENCRYPTED</span></div>
+        </div>
+
+        <div class="room-bottom">
+          <span>When everyone leaves, this room expires in five minutes.</span>
+          <button id="destroyBtn" class="danger-text">Destroy room</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>ENCRYPTCHAT <span class="footer-separator">/</span> EPHEMERAL BY DESIGN</span>
+      <span>NO ACCOUNTS. NO CHAT ARCHIVE.</span>
+    </footer>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
