@@ -53,40 +53,55 @@
       </section>
 
       <section id="roomView" class="room-view hidden">
-        <div class="room-heading">
-          <div>
-            <div class="room-kicker"><span class="pulse"></span> TEMPORARY SPACE</div>
-            <h2 id="roomTitle">Room <span id="roomCode">--------</span></h2>
+        <header class="room-header">
+          <span class="brand-mark"><span></span><span></span><span></span></span>
+          <span class="room-wordmark">encrypt<span class="brand-soft">chat</span></span>
+          <div class="room-pill"><span class="room-hash" aria-hidden="true">#</span><span>Room</span><span id="roomCode">--------</span></div>
+          <div class="room-online"><span class="online-dot"></span><span><span id="participantCount">1</span><span class="online-word"> online</span></span></div>
+          <div class="room-menu">
+            <button id="menuBtn" class="menu-button" type="button" aria-label="Room actions" aria-haspopup="true" aria-expanded="false" aria-controls="roomActions">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            </button>
+            <div id="roomActions" class="room-actions">
+              <button id="copyInviteBtn" class="room-action" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Copy invite
+              </button>
+              <button id="leaveBtn" class="room-action" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg>Leave room
+              </button>
+              <button id="destroyBtn" class="room-action danger hidden" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Destroy room
+              </button>
+            </div>
           </div>
-          <div class="room-actions">
-            <button id="copyInviteBtn" class="subtle-button">Copy invite ↗</button>
-            <button id="leaveBtn" class="subtle-button">Leave</button>
-          </div>
-        </div>
+        </header>
 
         <div class="chat-panel">
-          <div class="chat-status">
-            <div class="live-state"><span class="live-dot"></span><span id="connectionText">Connecting</span></div>
-            <div class="participant-count"><span id="participantCount">1</span> present</div>
-          </div>
-          <div id="messages" class="messages" aria-live="polite">
+          <div id="messages" class="messages" role="log" aria-live="polite">
             <div class="empty-state" id="emptyState">
               <div class="empty-orbit"><span></span><i></i></div>
               <strong>The room is quiet.</strong>
               <p>Send the invite to someone. Messages only appear for people connected now.</p>
+              <p class="empty-note">If everyone leaves, this room expires in five minutes.</p>
             </div>
           </div>
           <div id="typingLine" class="typing-line"></div>
           <form id="messageForm" class="composer">
-            <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write something temporary…" aria-label="Message"></textarea>
-            <button class="send-button" type="submit" aria-label="Send message">↑</button>
+            <div class="composer-field">
+              <textarea id="messageInput" rows="1" maxlength="4000" placeholder="Write a message…" aria-label="Message" aria-describedby="charCount"></textarea>
+              <span id="charCount" class="char-count">0 / 2,000</span>
+            </div>
+            <button id="sendBtn" class="send-button" type="submit" aria-label="Send message" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L3 10.5l7 3 3 7L21 3z"/><path d="M10 13.5L21 3"/></svg>
+            </button>
           </form>
-          <div class="composer-foot"><span>ENTER TO SEND · SHIFT + ENTER FOR NEW LINE</span><span>END-TO-END ENCRYPTED</span></div>
-        </div>
-
-        <div class="room-bottom">
-          <span>When everyone leaves, this room expires in five minutes.</span>
-          <button id="destroyBtn" class="danger-text">Destroy room</button>
+          <div class="composer-foot">
+            <span class="foot-hint">Enter to send · Shift + Enter for a new line</span>
+            <span class="foot-secure">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+              <span id="connectionText">Connecting</span>
+            </span>
+          </div>
         </div>
       </section>
     </main>

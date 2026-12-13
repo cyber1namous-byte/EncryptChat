@@ -8,6 +8,10 @@
   const messages = $("messages");
   const emptyState = $("emptyState");
   const messageInput = $("messageInput");
+  const sendButton = $("sendBtn");
+  const charCount = $("charCount");
+  const roomActions = $("roomActions");
+  const menuButton = $("menuBtn");
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
@@ -25,6 +29,13 @@
   let sentTyping = false;
   let sending = false;
   let entering = false;
+  let ownerToken = null; // secret proving this page created the room; the server keeps only its hash
+  let isCreator = false; // set by the server after it verifies the token. The server enforces destroy.
+
+  // Message limit: Unicode code points, so emoji and every kind of whitespace count. Mirrored in src/index.ts.
+  const MAX_MESSAGE_CHARS = 2000;
+  const BLANK = /^[\p{White_Space}\p{Cf}\u115F\u1160\u2800\u3164]*$/u;
+  const AVATAR = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="15" r="7"/><path d="M5 40c1-10 7-15 15-15s14 5 15 15z"/></svg>';
 
   // Connection state. Close codes are mirrored in src/index.ts.
   const CLOSE_ROOM_GONE = 4410;
@@ -44,6 +55,58 @@
     el.classList.add("show");
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function countChars(text) {
+    let n = 0;
+    for (const _ of text) n++;
+    return n;
+  }
+
+  function isBlank(text) {
+    return BLANK.test(text);
+  }
+
+  // The creator secret lives in this tab only (sessionStorage), so a reload keeps ownership.
+  function loadOwnerToken(id) {
+    try { return sessionStorage.getItem(`ec-owner-${id}`); } catch { return null; }
+  }
+  function saveOwnerToken(id, token) {
+    try { sessionStorage.setItem(`ec-owner-${id}`, token); } catch {}
+  }
+  function forgetOwnerToken(id) {
+    try { sessionStorage.removeItem(`ec-owner-${id}`); } catch {}
+  }
+
+  function setCreator(value) {
+    isCreator = value;
+    $("destroyBtn").classList.toggle("hidden", !value);
+  }
+
+  function setMenu(open) {
+    roomActions.classList.toggle("open", open);
+    menuButton.setAttribute("aria-expanded", String(open));
+  }
+
+  function updateComposer() {
+    const n = countChars(messageInput.value);
+    charCount.textContent = `${n.toLocaleString("en-US")} / ${MAX_MESSAGE_CHARS.toLocaleString("en-US")}`;
+    charCount.classList.toggle("near", n >= MAX_MESSAGE_CHARS * 0.9 && n < MAX_MESSAGE_CHARS);
+    charCount.classList.toggle("full", n >= MAX_MESSAGE_CHARS);
+    sendButton.disabled = isBlank(messageInput.value);
+  }
+
+  function resizeComposer() {
+    messageInput.style.height = "auto";
+    messageInput.style.height = `${messageInput.scrollHeight}px`; // CSS max-height caps it
+  }
+
+  // Hard stop at the limit, whether typed or pasted.
+  function clampMessage() {
+    const chars = Array.from(messageInput.value);
+    if (chars.length <= MAX_MESSAGE_CHARS) return;
+    messageInput.value = chars.slice(0, MAX_MESSAGE_CHARS).join("");
+    toast(`Messages are limited to ${MAX_MESSAGE_CHARS.toLocaleString("en-US")} characters.`);
   }
 
   function randomRoomId() {
@@ -111,16 +174,20 @@
     return `${location.origin}/?room=${roomId}#key=${encodeURIComponent(roomKey)}`;
   }
 
-  async function enterRoom(id, key) {
+  async function enterRoom(id, key, token = null) {
     if (!crypto.subtle || !window.isSecureContext) {
       throw new Error("Secure browser encryption requires HTTPS.");
     }
     await importKey(key);
     roomId = id;
+    ownerToken = token || loadOwnerToken(id);
     $("roomCode").textContent = roomId;
     homeView.classList.add("hidden");
     roomView.classList.remove("hidden");
+    document.body.classList.add("in-room");
     resetMessages();
+    updateComposer();
+    fitViewport();
     $("participantCount").textContent = "—";
     attempts = 0;
     connect();
@@ -132,8 +199,9 @@
     emptyState.classList.remove("hidden");
   }
 
-  function setStatus(text) {
+  function setStatus(text, live = false) {
     $("connectionText").textContent = text;
+    roomView.classList.toggle("is-live", live);
   }
 
   function isOpen() {
@@ -182,7 +250,7 @@
     ws.addEventListener("close", (event) => {
       if (ws !== socket) return;
       if (event.code === CLOSE_ROOM_GONE) return endRoom("This room has ended.");
-      if (event.code === CLOSE_ROOM_FULL) return endRoom("This room is full.");
+      if (event.code === CLOSE_ROOM_FULL) return endRoom("This room is full.", false);
       reconnect();
     });
 
@@ -195,11 +263,23 @@
     if (ws !== socket) return;
     if (packet.type === "welcome") {
       attempts = 0;
-      setStatus("Encrypted connection");
+      setStatus("End-to-end encrypted", true);
       $("participantCount").textContent = String(packet.count);
       clearInterval(heartbeatTimer);
       ping();
       heartbeatTimer = setInterval(ping, 20000);
+      // Prove creatorship over the socket, so the secret never appears in a URL.
+      if (ownerToken) ws.send(JSON.stringify({ type: "auth", token: ownerToken }));
+    } else if (packet.type === "role") {
+      setCreator(packet.creator === true);
+      if (packet.creator !== true && ownerToken) {
+        forgetOwnerToken(roomId);
+        ownerToken = null;
+      }
+    } else if (packet.type === "error") {
+      clearTimeout(destroyTimer);
+      destroyTimer = null;
+      if (typeof packet.text === "string") toast(packet.text);
     } else if (packet.type === "presence") {
       $("participantCount").textContent = String(packet.count);
     } else if (packet.type === "system") {
@@ -207,7 +287,10 @@
     } else if (packet.type === "message") {
       try {
         const text = await decryptMessage(packet);
-        if (ws === socket) addMessage(text, false, "Anonymous");
+        if (ws !== socket) return;
+        // A modified client could send what this one never would. Hold incoming messages to the same rules.
+        if (isBlank(text) || countChars(text) > MAX_MESSAGE_CHARS) addSystem("A message that broke the room's limits was discarded.");
+        else addMessage(text, false, "Anonymous");
       } catch {
         if (ws === socket) addSystem("A message could not be decrypted.");
       }
@@ -263,8 +346,9 @@
     sentTyping = false;
   }
 
-  function endRoom(notice) {
+  function endRoom(notice, gone = true) {
     if (destroyTimer) notice = "Room destroyed.";
+    if (gone && roomId) forgetOwnerToken(roomId);
     showHome();
     toast(notice);
   }
@@ -280,8 +364,13 @@
 
   function addMessage(text, mine, sender) {
     emptyState.classList.add("hidden");
-    const wrap = document.createElement("div");
-    wrap.className = `message${mine ? " mine" : ""}`;
+    const row = document.createElement("div");
+    row.className = `message${mine ? " mine" : ""}`;
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.innerHTML = AVATAR; // static markup, no message content
+    const body = document.createElement("div");
+    body.className = "message-body";
     const meta = document.createElement("div");
     meta.className = "message-meta";
     const name = document.createElement("span");
@@ -292,8 +381,9 @@
     const bubble = document.createElement("div");
     bubble.className = "message-bubble";
     bubble.textContent = text;
-    wrap.append(meta, bubble);
-    messages.appendChild(wrap);
+    body.append(meta, bubble);
+    row.append(avatar, body);
+    messages.appendChild(row);
     messages.scrollTop = messages.scrollHeight;
   }
 
@@ -306,9 +396,14 @@
     messageInput.value = "";
     messageInput.style.height = "auto";
     messageInput.blur();
+    updateComposer();
+    setMenu(false);
+    setCreator(false);
     roomId = null;
     roomKey = null;
     aesKey = null;
+    ownerToken = null;
+    document.body.classList.remove("in-room", "keyboard-open");
     roomView.classList.add("hidden");
     homeView.classList.remove("hidden");
     history.replaceState(null, "", "/");
@@ -319,15 +414,17 @@
     entering = true;
     try {
       const id = randomRoomId();
+      const creatorToken = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
       await createKey();
       const response = await fetch("/api/rooms", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ roomId: id })
+        body: JSON.stringify({ roomId: id, creatorToken })
       });
       if (!response.ok) throw new Error("Couldn't create the room. Try again.");
+      saveOwnerToken(id, creatorToken);
       history.replaceState(null, "", `/?room=${id}#key=${encodeURIComponent(roomKey)}`);
-      await enterRoom(id, roomKey);
+      await enterRoom(id, roomKey, creatorToken);
     } catch (error) {
       toast(error.message || "Something went wrong.");
     } finally {
@@ -360,6 +457,7 @@
 
   $("leaveBtn").addEventListener("click", showHome);
   $("destroyBtn").addEventListener("click", () => {
+    if (!isCreator) return toast("Only the room creator can destroy this room.");
     if (!isOpen()) return toast("Not connected yet.");
     if (!confirm("Destroy this room for everyone? This cannot be undone.")) return;
     if (!isOpen()) return toast("Connection lost. The room was not destroyed.");
@@ -374,22 +472,25 @@
 
   $("messageForm").addEventListener("submit", async (event) => {
     event.preventDefault();
+    // Exactly what was typed is validated and sent: spaces, tabs and line breaks all count.
     const draft = messageInput.value;
-    const text = draft.trim();
-    if (!text || sending) return;
+    if (!draft || sending) return;
+    if (isBlank(draft)) return toast("Write a message first.");
+    if (countChars(draft) > MAX_MESSAGE_CHARS) return toast(`Messages are limited to ${MAX_MESSAGE_CHARS.toLocaleString("en-US")} characters.`);
     if (!isOpen()) return toast("Waiting for the connection.");
     const room = roomId;
     sending = true;
     try {
-      const packet = await encryptMessage(text);
+      const packet = await encryptMessage(draft);
       if (roomId !== room) return;
       // The connection may have changed while encrypting; keep the draft if so.
       if (!isOpen()) return toast("Waiting for the connection.");
       socket.send(JSON.stringify({ type: "message", ...packet }));
-      addMessage(text, true, identity);
+      addMessage(draft, true, identity);
       if (messageInput.value === draft) {
         messageInput.value = "";
         messageInput.style.height = "auto";
+        updateComposer();
       }
       stopTyping();
     } catch {
@@ -399,9 +500,10 @@
     }
   });
 
-  messageInput.addEventListener("input", () => {
-    messageInput.style.height = "auto";
-    messageInput.style.height = `${Math.min(messageInput.scrollHeight, 110)}px`;
+  messageInput.addEventListener("input", (event) => {
+    if (!event.isComposing) clampMessage(); // wait for IME composition to finish
+    updateComposer();
+    resizeComposer();
     if (!messageInput.value) return stopTyping();
     // Refresh while typing continues, since receivers expire stale indicators.
     if (isOpen() && (!sentTyping || Date.now() - typingSentAt > 2000)) {
@@ -413,6 +515,12 @@
     typingTimer = setTimeout(stopTyping, 1200);
   });
 
+  messageInput.addEventListener("compositionend", () => {
+    clampMessage();
+    updateComposer();
+    resizeComposer();
+  });
+
   messageInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -421,7 +529,16 @@
   });
 
   // Keep the on-screen keyboard open when the send button is tapped.
-  document.querySelector(".send-button").addEventListener("pointerdown", (event) => event.preventDefault());
+  sendButton.addEventListener("pointerdown", (event) => event.preventDefault());
+
+  // Room actions: inline buttons on desktop, a menu on small screens (see styles.css).
+  menuButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setMenu(!roomActions.classList.contains("open"));
+  });
+  roomActions.addEventListener("click", () => setMenu(false));
+  document.addEventListener("click", () => setMenu(false));
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") setMenu(false); });
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stopTyping();
@@ -438,30 +555,27 @@
   window.addEventListener("pagehide", dropSocket);
   window.addEventListener("pageshow", (event) => { if (event.persisted) resume(); });
 
-  // Fit the chat to the visible area while an on-screen keyboard is open.
+  // Keep the chat inside the visible area. The room is pinned to the visual viewport, so when an
+  // on-screen keyboard opens the composer stays above it instead of being covered or scrolled away.
   const viewport = window.visualViewport;
-  const touch = window.matchMedia("(pointer: coarse)");
-  let fullHeight = 0;
-  let lastWidth = 0;
   function fitViewport() {
     if (!viewport) return;
-    if (viewport.width * viewport.scale > lastWidth + 1 || viewport.width * viewport.scale < lastWidth - 1) {
-      lastWidth = viewport.width * viewport.scale;
-      fullHeight = 0;
-    }
-    fullHeight = Math.max(fullHeight, viewport.height * viewport.scale);
-    const open = touch.matches && document.activeElement === messageInput &&
-      viewport.scale < 1.05 && fullHeight - viewport.height > 150;
     const pinned = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
-    document.documentElement.style.setProperty("--vvh", `${viewport.height}px`);
-    document.documentElement.style.setProperty("--vvt", `${viewport.offsetTop}px`);
-    document.body.classList.toggle("keyboard-open", open);
+    const root = document.documentElement.style;
+    const zoomed = viewport.scale > 1.05; // pinch-zoom: fall back to the plain dynamic viewport
+    if (zoomed) {
+      root.removeProperty("--vvh");
+      root.removeProperty("--vvt");
+    } else {
+      root.setProperty("--vvh", `${viewport.height}px`);
+      root.setProperty("--vvt", `${viewport.offsetTop}px`);
+    }
+    document.body.classList.toggle("keyboard-open", !zoomed && window.innerHeight - viewport.height > 120);
     if (pinned) messages.scrollTop = messages.scrollHeight;
   }
   viewport?.addEventListener("resize", fitViewport);
   viewport?.addEventListener("scroll", fitViewport);
-  messageInput.addEventListener("focus", fitViewport);
-  messageInput.addEventListener("blur", () => document.body.classList.remove("keyboard-open"));
+  window.addEventListener("orientationchange", fitViewport);
   fitViewport();
 
   // Invitation fragments never leave the browser in an HTTP request.
